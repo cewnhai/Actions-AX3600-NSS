@@ -1,0 +1,126 @@
+name: Build AX3600 NSS firmware
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+
+env:
+  REPO_URL: https://github.com/LiBwrt/LibWrt
+  REPO_BRANCH: 25.12-nss
+  CONFIG_FILE: configs/ax3600-stock.config
+  TZ: Asia/Shanghai
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Free disk space
+        uses: coder-xiaomo/free-disk-space@main
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+          bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+          g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+          libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+          libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
+          ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-docutils \
+          python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs \
+          upx-ucl unzip vim wget xmlto xxd zlib1g-dev zstd
+
+      - name: Clone LibWrt source
+        run: |
+          sudo timedatectl set-timezone "$TZ"
+          echo "BUILD_DATE=$(date +'%Y%m%d-%H%M%S')" >> "$GITHUB_ENV"
+          git clone --depth 1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          cd openwrt && git log -1 --format='LibWrt %H %ci %s'
+
+      - name: DIY part 1 (third-party packages)
+        run: |
+          chmod +x "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
+          cd openwrt
+          "$GITHUB_WORKSPACE/scripts/diy-part1.sh"
+
+      - name: Update and install feeds
+        working-directory: ./openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load config, DIY part 2, defconfig
+        run: |
+          cp "$CONFIG_FILE" openwrt/.config
+          cp -r files openwrt/files
+          chmod +x "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
+          cd openwrt
+          "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
+          make defconfig
+          echo "=== selected device / NSS / key plugins ==="
+          grep -E 'DEVICE_xiaomi|qca-nss-(drv|ecm)=y|ATH11K_NSS|luci-app-(openclash|ddnsto|maofan|mwan3)=y|luci-theme-(maofan|argon|vantage)=y' .config || true
+
+      - name: Download packages
+        working-directory: ./openwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware
+        id: compile
+        working-directory: ./openwrt
+        run: |
+          echo "$(nproc) thread compile"
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Organize firmware
+        id: organize
+        if: steps.compile.outcome == 'success'
+        run: |
+          mkdir -p firmware
+          cp -v openwrt/.config "firmware/ax3600-stock-${BUILD_DATE}.config"
+          find openwrt/bin/targets/qualcommax/ipq807x -maxdepth 1 -type f \
+            \( -name '*xiaomi_ax3600-stock*' -o -name 'sha256sums' -o -name 'config.buildinfo' \) \
+            -exec cp -v {} firmware/ \;
+          cd firmware
+          for f in *xiaomi_ax3600-stock*; do
+            [ -f "$f" ] || continue
+            mv "$f" "${BUILD_DATE}-$f"
+          done
+          sha256sum -- * > SHA256SUMS.txt
+          ls -lh
+          echo "FIRMWARE=$PWD" >> "$GITHUB_ENV"
+
+      - name: Upload firmware artifact
+        if: steps.organize.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ax3600-nss-${{ env.BUILD_DATE }}
+          path: ${{ env.FIRMWARE }}
+
+      - name: Publish release
+        if: steps.organize.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ax3600-nss-${{ env.BUILD_DATE }}
+          name: AX3600 NSS ${{ env.BUILD_DATE }}
+          files: ${{ env.FIRMWARE }}/*
+          body: |
+            Xiaomi AX3600 (custom U-Boot / large-partition layout) NSS firmware.
+            Source: LiBwrt/LibWrt 25.12-nss, device xiaomi_ax3600-stock.
+            Flash factory.ubi from the U-Boot recovery page (local wired only).
+            Default LAN 192.168.2.1, root with empty password, WiFi SSID 1004 (open).
