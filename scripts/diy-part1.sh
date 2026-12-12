@@ -21,6 +21,11 @@ git clone --depth 1 https://github.com/destan19/OpenAppFilter.git
 git clone --depth 1 https://github.com/sbwml/luci-app-openlist2.git openlist
 git clone --depth 1 https://github.com/sirpdboy/luci-app-taskplan.git
 git clone --depth 1 https://github.com/sbwml/luci-app-xunlei.git
+# nas-xunlei PKG_VERSION 3.7.1-1 makes an invalid apk version (3.7.1-1-r6);
+# rename to 3.7.1.1 but keep the upstream release tag in download URLs.
+sed -i 's/^PKG_VERSION:=3\.7\.1-1$/PKG_VERSION:=3.7.1.1/; s|v$(PKG_VERSION)|v3.7.1-1|g' \
+  luci-app-xunlei/nas-xunlei/Makefile
+grep -E '^PKG_VERSION|releases/download' luci-app-xunlei/nas-xunlei/Makefile
 git clone --depth 1 https://github.com/destan19/luci-app-harbor-file.git
 
 # MaoFan theme + app: upstream packages/* go under package/maofan/
