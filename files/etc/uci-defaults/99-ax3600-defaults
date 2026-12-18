@@ -1,12 +1,9 @@
 #!/bin/sh
 # First-boot defaults for the AX3600 NSS build.
 
-# MaoFan as default theme (same as the RAX3000M build);
+# Argon as default theme;
 # wifi_query=cli avoids the collector hammering ubus iwinfo.
-uci -q set luci.themes.Maofan=/luci-static/maofan
-uci -q set luci.main.mediaurlbase=/luci-static/maofan
-uci -q set maofan.main.wifi_query='cli'
-uci -q commit maofan
+uci -q set luci.main.mediaurlbase=/luci-static/argon
 
 # LuCI session timeout 24h
 uci -q get luci.sauth.sessiontime >/dev/null 2>&1 || {
