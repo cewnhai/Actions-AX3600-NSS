@@ -23,7 +23,12 @@ uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 uci -q commit firewall
 
 # WiFi: SSID 1004 on 2.4G and 5G, open (same as the RAX3000M build).
-# The third (IoT, ath10k) radio stays disabled.
+# The third (IoT, ath10k) radio stays disabled. On the AX3600 that radio
+# is the QCA9887 on PCIe (DTS: pcie0/wifi@0,0, ath10k), while the main
+# IPQ8074 dual-band radio is the SoC wifi node (ath11k). Identify the
+# IoT radio by its PCI path instead of picking the first 5G radio seen:
+# radio order put the QCA9887 first, which wrongly enabled it and
+# disabled the main AC/AX radio (found on real hardware, 2026-12-18).
 [ -f /etc/config/wireless ] || /sbin/wifi config
 done_2g=0
 done_5g=0
@@ -32,6 +37,13 @@ for s in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.=]*\)=wi
     mode=$(uci -q get "wireless.$s.mode")
     { [ "$mode" = "ap" ] || [ -z "$mode" ]; } || continue
     [ -n "$dev" ] || continue
+    case "$(uci -q get "wireless.$dev.path")" in
+        *pci*)
+            uci -q set "wireless.$dev.disabled=1"
+            uci -q set "wireless.$s.disabled=1"
+            continue
+            ;;
+    esac
     band=$(uci -q get "wireless.$dev.band")
     if [ -z "$band" ]; then
         case "$(uci -q get "wireless.$dev.hwmode")" in
