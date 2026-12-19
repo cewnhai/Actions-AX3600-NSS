@@ -18,6 +18,7 @@ uci -q set luci.sauth.sessiontime=86400
 uci -q commit luci
 
 # TTYD: skip the login prompt, land straight in a root shell.
+uci -q get ttyd.@ttyd[0] >/dev/null 2>&1 || uci add ttyd ttyd >/dev/null
 uci -q set ttyd.@ttyd[0].command='/bin/login -f root'
 uci -q commit ttyd
 
