@@ -76,9 +76,16 @@ for s in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.=]*\)=wi
     esac
     uci -q set "wireless.$dev.disabled=0"
     uci -q set "wireless.$s.disabled=0"
-    uci -q set "wireless.$s.ssid=1004"
-    uci -q set "wireless.$s.encryption=none"
-    uci -q delete "wireless.$s.key"
+    # uci-defaults re-run after keep-settings sysupgrade too: only set
+    # the open 1004 default on a fresh/stock SSID, never wipe user WiFi.
+    cur=$(uci -q get "wireless.$s.ssid")
+    case "$cur" in
+        ''|OpenWrt*|ImmortalWrt*|LEDE*)
+            uci -q set "wireless.$s.ssid=1004"
+            uci -q set "wireless.$s.encryption=none"
+            uci -q delete "wireless.$s.key"
+            ;;
+    esac
 done
 uci -q commit wireless
 
