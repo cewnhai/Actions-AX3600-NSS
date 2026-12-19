@@ -91,4 +91,12 @@ uci -q commit wireless
 
 # Wireless config not ready yet: keep this script for the next boot.
 [ "$done_2g" = "1" ] && [ "$done_5g" = "1" ] || exit 1
+
+# Preserve OpenClash/OpenList data across keep-settings sysupgrade:
+# their packages register no conffiles for these dirs, so sysupgrade
+# would drop nodes/subscriptions and mounts without these entries.
+for p in /etc/openclash/config/ /etc/openclash/custom/ /etc/openlist2/; do
+    grep -qx "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
+done
+
 exit 0
