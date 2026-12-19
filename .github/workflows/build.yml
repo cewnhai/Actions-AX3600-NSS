@@ -69,6 +69,7 @@ jobs:
       - name: Load config, DIY part 2, defconfig
         run: |
           cp "$CONFIG_FILE" openwrt/.config
+          mv files/etc/uci-defaults/99-ax3600-defaults files/etc/uci-defaults/99-ax3600-defaults-${BUILD_DATE}
           cp -r files openwrt/files
           chmod +x "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
           cd openwrt
