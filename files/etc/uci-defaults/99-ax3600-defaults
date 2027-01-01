@@ -5,7 +5,10 @@
 # their packages register no conffiles for these dirs, so sysupgrade
 # would drop nodes/subscriptions and mounts without these entries.
 # Runs first, before any early exit, on every boot of this script.
-for p in /etc/openclash/config/ /etc/openclash/custom/ /etc/openclash/rule_provider/ /etc/openclash/proxy_provider/ /etc/openlist2/ /etc/ddnsto/ /etc/passwd /etc/shadow; do
+for p in /etc/openclash/rule_provider/ /etc/openclash/proxy_provider/ /etc/openclash/core/; do
+    sed -i "\|^$p\$|d" /etc/sysupgrade.conf 2>/dev/null
+done
+for p in /etc/openclash/config/ /etc/openclash/custom/ /etc/openlist2/ /etc/ddnsto/ /etc/passwd /etc/shadow; do
     grep -qx "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
 done
 
@@ -40,7 +43,15 @@ uci -q commit ttyd
 uci -q set firewall.@defaults[0].flow_offloading='0'
 uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 uci -q commit firewall
+
 fi
+# Packet steering across the 4 cores + IRQ balancing
+uci -q set network.@globals[0].packet_steering='1'
+uci -q commit network
+uci -q get irqbalance.@irqbalance[0] >/dev/null 2>&1 || uci add irqbalance irqbalance >/dev/null
+uci -q set irqbalance.@irqbalance[0].enabled='1'
+uci -q commit irqbalance
+
 
 # WiFi: SSID 1004 on 2.4G and 5G, open (same as the RAX3000M build).
 # The third (IoT, ath10k) radio stays disabled. On the AX3600 that radio
