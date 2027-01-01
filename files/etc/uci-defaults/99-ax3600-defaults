@@ -53,6 +53,23 @@ uci -q set irqbalance.@irqbalance[0].enabled='1'
 uci -q commit irqbalance
 
 
+# OpenClash TUN mode (keep fake-ip/redir-host flavour)
+case "$(uci -q get openclash.config.en_mode)" in
+    fake-ip) uci -q set openclash.config.en_mode='fake-ip-tun'; uci -q commit openclash ;;
+    redir-host) uci -q set openclash.config.en_mode='redir-host-tun'; uci -q commit openclash ;;
+esac
+
+# CPU governor: performance at every boot via rc.local (guarded append)
+if ! grep -q 'scaling_governor' /etc/rc.local 2>/dev/null; then
+    sed -i '/^exit 0/d' /etc/rc.local 2>/dev/null
+    cat >> /etc/rc.local <<'RCEOF'
+for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+    [ -w "$g" ] && echo performance > "$g"
+done
+exit 0
+RCEOF
+fi
+
 # WiFi: SSID 1004 on 2.4G and 5G, open (same as the RAX3000M build).
 # The third (IoT, ath10k) radio stays disabled. On the AX3600 that radio
 # is the QCA9887 on PCIe (DTS: pcie0/wifi@0,0, ath10k), while the main
