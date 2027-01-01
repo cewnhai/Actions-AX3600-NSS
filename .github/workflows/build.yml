@@ -12,15 +12,23 @@ on:
 env:
   REPO_URL: https://github.com/LiBwrt/LibWrt
   REPO_BRANCH: 25.12-nss
+  # Pinned LibWrt commit (2027-01-01 audit). Bump deliberately:
+  # git ls-remote https://github.com/LiBwrt/LibWrt refs/heads/25.12-nss
+  REPO_COMMIT: f82a549437f81c710febe33360d85fc03a70df67
   CONFIG_FILE: configs/ax3600-stock.config
   TZ: Asia/Shanghai
+
+concurrency:
+  group: ax3600-nss-build
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 300
     steps:
       - name: Free disk space
-        uses: coder-xiaomo/free-disk-space@main
+        uses: coder-xiaomo/free-disk-space@20bfc7937f5519190924e19e80c2061d03743e01 # main
         with:
           tool-cache: false
           android: true
@@ -31,7 +39,7 @@ jobs:
           swap-storage: true
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v4
 
       - name: Install build dependencies
         env:
@@ -51,8 +59,8 @@ jobs:
         run: |
           sudo timedatectl set-timezone "$TZ"
           echo "BUILD_DATE=$(date +'%Y%m%d-%H%M%S')" >> "$GITHUB_ENV"
-          git clone --depth 1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
-          cd openwrt && git log -1 --format='LibWrt %H %ci %s'
+          git clone "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          cd openwrt && git checkout -q "$REPO_COMMIT" && git log -1 --format='LibWrt %H %ci %s'
 
       - name: DIY part 1 (third-party packages)
         run: |
@@ -75,8 +83,11 @@ jobs:
           cd openwrt
           "$GITHUB_WORKSPACE/scripts/diy-part2.sh"
           make defconfig
-          echo "=== selected device / NSS / key plugins ==="
-          grep -E 'DEVICE_xiaomi|qca-nss-(drv|ecm)=y|ATH11K_NSS|luci-app-(openclash|ddnsto|maofan|mwan3)=y|luci-theme-(maofan|argon|vantage)=y' .config || true
+          echo "=== verify selected device / NSS / plugins (hard fail) ==="
+          for sym in DEVICE_xiaomi_ax3600-stock PACKAGE_kmod-qca-nss-drv PACKAGE_kmod-qca-nss-ecm ATH11K_NSS_SUPPORT PACKAGE_luci-app-openclash PACKAGE_luci-app-ddnsto PACKAGE_ddnsto PACKAGE_luci-app-openlist2 PACKAGE_openlist2 PACKAGE_luci-app-taskplan PACKAGE_luci-app-ttyd PACKAGE_ttyd PACKAGE_luci-app-maofan PACKAGE_maofan-data PACKAGE_luci-theme-maofan PACKAGE_luci-theme-argon PACKAGE_luci-theme-vantage PACKAGE_luci-theme-bootstrap; do
+            grep -q "^CONFIG_${sym}=y" .config || { echo "MISSING CONFIG_${sym}=y"; exit 1; }
+          done
+          echo "all required symbols present"
 
       - name: Download packages
         working-directory: ./openwrt
@@ -111,14 +122,14 @@ jobs:
 
       - name: Upload firmware artifact
         if: steps.organize.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
         with:
           name: ax3600-nss-${{ env.BUILD_DATE }}
           path: ${{ env.FIRMWARE }}
 
       - name: Publish release
         if: steps.organize.outcome == 'success'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@68548d16fef1848a358cdd0ebde4a2d4e623b261 # v2
         with:
           tag_name: ax3600-nss-${{ env.BUILD_DATE }}
           name: AX3600 NSS ${{ env.BUILD_DATE }}
