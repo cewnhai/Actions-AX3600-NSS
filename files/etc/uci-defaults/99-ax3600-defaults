@@ -1,6 +1,20 @@
 #!/bin/sh
 # First-boot defaults for the AX3600 NSS build.
 
+# Preserve OpenClash/OpenList data across keep-settings sysupgrade:
+# their packages register no conffiles for these dirs, so sysupgrade
+# would drop nodes/subscriptions and mounts without these entries.
+# Runs first, before any early exit, on every boot of this script.
+for p in /etc/openclash/config/ /etc/openclash/custom/ /etc/openclash/rule_provider/ /etc/openclash/proxy_provider/ /etc/openlist2/ /etc/ddnsto/ /etc/passwd /etc/shadow; do
+    grep -qx "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
+done
+
+
+# Defaults below apply on first boot only (marker in /etc/config,
+# preserved across sysupgrade). Later upgrades keep user settings.
+[ -f /etc/ax3600-defaults-applied ] && FIRST=0 || FIRST=1
+
+if [ "$FIRST" = "1" ]; then
 # MaoFan as default theme;
 # wifi_query=cli avoids the collector hammering ubus iwinfo.
 uci -q set luci.themes.Maofan=/luci-static/maofan
@@ -26,6 +40,7 @@ uci -q commit ttyd
 uci -q set firewall.@defaults[0].flow_offloading='0'
 uci -q set firewall.@defaults[0].flow_offloading_hw='0'
 uci -q commit firewall
+fi
 
 # WiFi: SSID 1004 on 2.4G and 5G, open (same as the RAX3000M build).
 # The third (IoT, ath10k) radio stays disabled. On the AX3600 that radio
@@ -44,8 +59,10 @@ for s in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.=]*\)=wi
     [ -n "$dev" ] || continue
     case "$(uci -q get "wireless.$dev.path")" in
         *pci*)
-            uci -q set "wireless.$dev.disabled=1"
-            uci -q set "wireless.$s.disabled=1"
+            if [ "$FIRST" = "1" ]; then
+                uci -q set "wireless.$dev.disabled=1"
+                uci -q set "wireless.$s.disabled=1"
+            fi
             continue
             ;;
     esac
@@ -54,29 +71,43 @@ for s in $(uci -q show wireless 2>/dev/null | sed -n "s/^wireless\.\([^.=]*\)=wi
         case "$(uci -q get "wireless.$dev.hwmode")" in
             11g|11ng) band=2g ;;
             11a|11na|11ac) band=5g ;;
+            11ax)
+                ch=$(uci -q get "wireless.$dev.channel")
+                case "$ch" in
+                    ''|auto) ;;
+                    [1-9]|1[0-4]) band=2g ;;
+                    *) band=5g ;;
+                esac
+                ;;
         esac
     fi
     case "$band" in
         2g)
             if [ "$done_2g" = "1" ]; then
-                uci -q set "wireless.$dev.disabled=1"
-                uci -q set "wireless.$s.disabled=1"
+                if [ "$FIRST" = "1" ]; then
+                    uci -q set "wireless.$dev.disabled=1"
+                    uci -q set "wireless.$s.disabled=1"
+                fi
                 continue
             fi
             done_2g=1
             ;;
         5g)
             if [ "$done_5g" = "1" ]; then
-                uci -q set "wireless.$dev.disabled=1"
-                uci -q set "wireless.$s.disabled=1"
+                if [ "$FIRST" = "1" ]; then
+                    uci -q set "wireless.$dev.disabled=1"
+                    uci -q set "wireless.$s.disabled=1"
+                fi
                 continue
             fi
             done_5g=1
             ;;
         *) continue ;;
     esac
-    uci -q set "wireless.$dev.disabled=0"
-    uci -q set "wireless.$s.disabled=0"
+    if [ "$FIRST" = "1" ]; then
+        uci -q set "wireless.$dev.disabled=0"
+        uci -q set "wireless.$s.disabled=0"
+    fi
     # uci-defaults re-run after keep-settings sysupgrade too: only set
     # the open 1004 default on a fresh/stock SSID, never wipe user WiFi.
     cur=$(uci -q get "wireless.$s.ssid")
@@ -93,11 +124,8 @@ uci -q commit wireless
 # Wireless config not ready yet: keep this script for the next boot.
 [ "$done_2g" = "1" ] && [ "$done_5g" = "1" ] || exit 1
 
-# Preserve OpenClash/OpenList data across keep-settings sysupgrade:
-# their packages register no conffiles for these dirs, so sysupgrade
-# would drop nodes/subscriptions and mounts without these entries.
-for p in /etc/openclash/config/ /etc/openclash/custom/ /etc/openclash/rule_provider/ /etc/openclash/proxy_provider/ /etc/openlist2/ /etc/ddnsto/ /etc/passwd /etc/shadow; do
-    grep -qx "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
-done
+touch /etc/ax3600-defaults-applied
+grep -qx '/etc/ax3600-defaults-applied' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/ax3600-defaults-applied' >> /etc/sysupgrade.conf
+
 
 exit 0
